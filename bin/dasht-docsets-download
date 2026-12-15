@@ -1,0 +1,99 @@
+#!/bin/sh -e
+#
+# # DASHT-DOCSETS-DOWNLOAD 1      2026-12-15                            2.5.0
+#
+# ## NAME
+#
+# dasht-docsets-download - downloads a file with mirror fallback (internal)
+#
+# ## SYNOPSIS
+#
+# `dasht-docsets-download` *DIR* *URL* [*NAME*]
+#
+# ## DESCRIPTION
+#
+# Downloads *URL* into *DIR* using wget(1) or, if that is unavailable, curl(1).
+# Existing files are updated only if the server's copy is newer (wget -N) and
+# interrupted downloads are resumed.  If *NAME* is given, the download is
+# stored as *DIR*/*NAME* instead of using the basename of *URL*, and is skipped
+# if the remote size equals the local size.
+#
+# If *URL* is an official `https://kapeli.com/feeds/X.tgz` archive and the
+# download fails, the mirrors listed in its `X.xml` feed are tried in turn.
+#
+# ## ENVIRONMENT
+#
+# `GITHUB_TOKEN`
+#   If defined, it is sent when contacting api.github.com so that the much
+#   higher authenticated rate limit applies.
+#
+# ## SEE ALSO
+#
+# dasht-docsets-install(1), dasht-docsets-update(1)
+#
+# ## AUTHOR
+#
+# Written in 2016 by Suraj N. Kurapati <https://github.com/sunaku/dasht>
+# Distributed under the terms of the ISC license (refer to README file).
+
+dir=$1 url=$2 name=$3
+test -n "$dir" -a -n "$url"
+mkdir -p "$dir"
+
+if command -v wget >/dev/null 2>&1; then have=wget
+elif command -v curl >/dev/null 2>&1; then have=curl
+else echo "dasht: wget or curl is required" >&2; exit 1
+fi
+
+auth=
+case $url in https://api.github.com/*)
+  test -z "$GITHUB_TOKEN" || auth="Authorization: Bearer $GITHUB_TOKEN" ;;
+esac
+
+# prints the remote Content-Length of $1 (empty if unknown)
+remote_size() {
+  if test $have = wget
+  then wget -q -S --spider -T 10 -t 2 "$1" 2>&1
+  else curl -sIL -m 20 "$1"
+  fi | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }'
+}
+
+fetch() { # $1=url
+  if test -n "$name"; then
+    file="$dir/$name"
+    if test -s "$file" && test "$(remote_size "$1")" = "$(wc -c < "$file" | tr -d ' ')"
+    then return 0 # already up to date
+    fi
+    part="$file.part"
+    if test $have = wget
+    then wget -T 10 -t 2 -c -O "$part" "$1"
+    else curl -fL --retry 2 -C - -o "$part" "$1"
+    fi && mv -f "$part" "$file"
+  elif test $have = wget; then
+    wget -T 10 -t 2 -P "$dir" -N -c ${auth:+--header "$auth"} "$1"
+  else
+    file="$dir/${1##*/}"
+    if test -s "$file"
+    then curl -fL --retry 2 -R -z "$file" -o "$file" ${auth:+-H "$auth"} "$1"
+    else curl -fL --retry 2 -R -C - -o "$file" ${auth:+-H "$auth"} "$1"
+    fi
+  fi
+}
+
+fetch "$url" && exit 0
+status=$?
+
+case $url in
+  https://kapeli.com/feeds/*.tgz)
+    xml="${url%.tgz}.xml"
+    if test $have = wget
+    then mirrors=$(wget -q -O - -T 10 -t 2 "$xml" 2>/dev/null || :)
+    else mirrors=$(curl -fsL -m 20 "$xml" 2>/dev/null || :)
+    fi
+    for mirror in $(echo "$mirrors" | sed -n 's|.*<url>\(.*\)</url>.*|\1|p' | sed 's|^http:|https:|'); do
+      echo "dasht: retrying from mirror $mirror" >&2
+      fetch "$mirror" && exit 0
+    done
+    ;;
+esac
+exit $status

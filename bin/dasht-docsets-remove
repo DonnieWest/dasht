@@ -64,5 +64,6 @@ for docset; do
 
   rootname="$DASHT_DOCSETS_DIR/$docset"
   rm -v -f -r "$rootname".docset \
-              "$rootname".tgz
+              "$rootname".tgz \
+              "$rootname".url
 done

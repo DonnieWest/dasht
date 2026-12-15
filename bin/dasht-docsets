@@ -26,6 +26,8 @@
 # Lists the names of [Dash] docsets installed under `DASHT_DOCSETS_DIR`.  The
 # listing is optionally filtered to include only those docset names that match
 # the *NAME* regex(7) patterns, if specified, before it is printed to stdout.
+# A *NAME* also matches a docset whose name equals it, ignoring case, so names
+# like `Android_(Kotlin)` can be given verbatim without escaping regex symbols.
 #
 # ## ENVIRONMENT
 #
@@ -51,4 +53,4 @@
 ls "$DASHT_DOCSETS_DIR" |
 sed -n 's/\.docset$//p' |
 sort -u |
-grep -E -i "$(IFS='|'; echo "$*")"
+dasht-docsets-match "$@"

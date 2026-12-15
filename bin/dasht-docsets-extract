@@ -52,10 +52,18 @@
 
 : ${DASHT_DOCSETS_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/dasht/docsets}
 
+# GNU tar(1) backslash-escapes unusual bytes in file names when listing (-t)
+# unless told otherwise; those escaped names never match find(1) output below
+if tar --help 2>&1 | grep -q -e --quoting-style; then
+  tar_list="tar --quoting-style=literal -t"
+else
+  tar_list="tar -t"
+fi
+
 test $# -gt 0
 for tgz; do
   want="$DASHT_DOCSETS_DIR/$(basename "$tgz" .tgz).docset"
-  have="$DASHT_DOCSETS_DIR/$(tar -t -f "$tgz" -z | head -1 | sed 's|/.*||')"
+  have="$DASHT_DOCSETS_DIR/$($tar_list -f "$tgz" -z | head -1 | sed 's|/.*||')"
 
   # for dasht-docsets-update(1), the extracted directory will already exist
   # with the correct name, but we need to temporarily rename it back to the
@@ -71,11 +79,12 @@ for tgz; do
 
   # remove any stale files that were left behind by the previous extraction
   { find "$want" -print
-    tar -t -f "$tgz" -z | sed -e "s|^[^/]*|$want|" -e 's|/$||'
-  } | sort -r | uniq -c | sed -n 's/^ *1 //p' | while read -r arg; do
+    $tar_list -f "$tgz" -z | sed -e "s|^[^/]*|$want|" -e 's|/$||'
+  } | sort -r | uniq -c | sed -n 's/^ *1 //p' | while IFS= read -r arg; do
       if test -d "$arg"
-      then rmdir "$arg"
-      else rm -v "$arg"
+      then rmdir "$arg" || :
+      elif test -e "$arg" -o -L "$arg"
+      then rm -v "$arg"
       fi
   done
 done

@@ -45,9 +45,10 @@ Required:
 
 Optional:
 
+[curl]: https://curl.se/
 [wget]: https://www.gnu.org/software/wget/
 
-* [wget] to download [docsets] from [Dash]
+* [wget] or [curl] to download [docsets] from [Dash]
 
 [w3m]: http://w3m.sourceforge.net/
 

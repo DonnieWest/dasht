@@ -1,0 +1,37 @@
+#!/bin/sh -e
+#
+# # DASHT-DOCSETS-MATCH 1         2026-12-15                            2.5.0
+#
+# ## NAME
+#
+# dasht-docsets-match - filters docset names from stdin by patterns (internal)
+#
+# ## SYNOPSIS
+#
+# `dasht-docsets-match` [*NAME*...]
+#
+# ## DESCRIPTION
+#
+# Prints the lines of stdin that either match a *NAME* as a case-insensitive
+# regex(7) or are equal to it, ignoring case, taken literally.  The latter
+# lets names containing regex characters, such as `Android_(Kotlin)`, be
+# given without escaping.  With no *NAME*s, all lines are printed.
+#
+# Exits with a nonzero status if nothing matched.
+#
+# ## AUTHOR
+#
+# Written in 2016 by Suraj N. Kurapati <https://github.com/sunaku/dasht>
+# Distributed under the terms of the ISC license (refer to README file).
+
+names=$(sed '/^$/d')
+test -n "$names" || exit 1
+if test $# -eq 0; then echo "$names"; exit; fi
+
+for pattern; do set -- "$@" -e "$pattern"; shift; done # prefix each with -e
+
+out=$({
+  echo "$names" | grep -E -i "$@" || :
+  echo "$names" | grep -F -x -i "$@" || :
+} | sort -u)
+test -n "$out" && echo "$out"

@@ -1,0 +1,71 @@
+#!/bin/sh -e
+#
+# # DASHT-DOCSETS-INDEX 1         2026-12-15                            2.5.0
+#
+# ## NAME
+#
+# dasht-docsets-index - lists downloadable [Dash] docsets (internal)
+#
+# ## SYNOPSIS
+#
+# `dasht-docsets-index` [`-c`|`--contrib`]
+#
+# ## DESCRIPTION
+#
+# Prints one line per downloadable docset, containing its name and the URL of
+# its archive separated by a tab.  Official docsets from Kapeli's feeds are
+# always listed.  With `-c` or `--contrib`, user-contributed docsets from the
+# Dash-User-Contributions index are listed too (official names take priority).
+#
+# ## ENVIRONMENT
+#
+# `DASHT_CACHE_DIR`
+#   Defines where the downloaded indexes are cached.  If undefined, its value
+#   is assumed to be `$XDG_CACHE_HOME/dasht/` or `$HOME/.cache/dasht/`.
+#
+# ## SEE ALSO
+#
+# dasht-docsets-install(1), [Dash]
+#
+# [Dash]: https://kapeli.com/dash
+#
+# ## AUTHOR
+#
+# Written in 2016 by Suraj N. Kurapati <https://github.com/sunaku/dasht>
+# Distributed under the terms of the ISC license (refer to README file).
+
+: ${DASHT_CACHE_DIR:=${XDG_CACHE_HOME:-$HOME/.cache}/dasht}
+
+test "$1" = '-c' -o "$1" = '--contrib' && contrib=1 || contrib=
+
+# cache index files to avoid unnecessary network traffic; falls back to a
+# stale cached copy when offline.  prints the cache file's path.
+cache() {
+  url=$1
+  file="$DASHT_CACHE_DIR/${url##*/}"
+  dasht-docsets-download "$DASHT_CACHE_DIR" "$url" >&2 || test -s "$file"
+  echo "$file"
+}
+
+master_url=https://api.github.com/repos/Kapeli/feeds/git/refs/heads/master
+master_cache=$(cache "$master_url")
+master_sha=$(sed -n 's/"sha"://p' "$master_cache" | tr -d '":, ')
+tree_url="https://api.github.com/repos/Kapeli/feeds/git/trees/$master_sha"
+tree_cache=$(cache "$tree_url")
+
+{
+  sed -n 's/"path"://p' "$tree_cache" | tr -d '":, ' | sed -n 's/\.xml$//p' |
+  sort -u | awk '{ printf("%s\thttps://kapeli.com/feeds/%s.tgz\n", $0, $0) }'
+
+  if test -n "$contrib"; then
+    contrib_cache=$(cache https://kapeli.com/feeds/zzz/user_contributed/build/index.json)
+    # docset names are the 4-space-indented keys; archives are 6-space-indented
+    awk -F'"' '
+      /^    "[^"]+" : \{/            { name = $2 }
+      /^      "archive" : "/ && name { gsub(/\\\//, "/", $4)
+        printf("%s\thttps://kapeli.com/feeds/zzz/user_contributed/build/%s/%s\n", name, name, $4)
+        name = ""
+      }
+    ' "$contrib_cache"
+  fi
+} | awk -F'\t' '!seen[$1]++' # first (official) entry wins
