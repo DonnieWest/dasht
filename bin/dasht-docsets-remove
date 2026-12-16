@@ -51,6 +51,7 @@
 # Distributed under the terms of the ISC license (refer to README file).
 
 : ${DASHT_DOCSETS_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/dasht/docsets}
+: ${DASHT_CACHE_DIR:=${XDG_CACHE_HOME:-$HOME/.cache}/dasht}
 
 test "$1" = '-f' -o "$1" = '--force' && force=1 && shift || unset force
 
@@ -63,6 +64,7 @@ for docset; do
   echo "Remove $docset docset [y/N]" | xargs -p | grep -q . || continue
 
   rootname="$DASHT_DOCSETS_DIR/$docset"
+  rm -f -r "$DASHT_CACHE_DIR/pages/$docset" # cached Markdown pages
   rm -v -f -r "$rootname".docset \
               "$rootname".tgz \
               "$rootname".url

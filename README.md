@@ -46,9 +46,11 @@ Required:
 Optional:
 
 [curl]: https://curl.se/
+[pandoc]: https://pandoc.org/
 [wget]: https://www.gnu.org/software/wget/
 
 * [wget] or [curl] to download [docsets] from [Dash]
+* [pandoc] to pre-convert docset pages to Markdown for viewers (see dasht-docsets-cache(1))
 
 [w3m]: http://w3m.sourceforge.net/
 

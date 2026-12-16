@@ -58,6 +58,10 @@ done | sort -u | while read -r tgz; do
   then dasht-docsets-download "$DASHT_DOCSETS_DIR" "$(cat "${tgz%.tgz}.url")" "$name" || :
   else dasht-docsets-download "$DASHT_DOCSETS_DIR" "https://kapeli.com/feeds/$name" || :
   fi
-  test "$tgz" -nt "$last_modified_at" && dasht-docsets-extract "$tgz"
+  if test "$tgz" -nt "$last_modified_at"; then
+    dasht-docsets-extract "$tgz"
+    docset=$(basename "$tgz" .tgz)
+    dasht-docsets-cache "^$(echo "$docset" | sed 's/[][\\.*^$+?(){}|]/\\&/g')\$" </dev/null
+  fi
   rm "$last_modified_at"
 done

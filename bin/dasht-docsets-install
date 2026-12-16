@@ -32,6 +32,9 @@
 # `-f`, `--force`
 #   Forces the operation by overriding the interactive confirmation prompt.
 #
+# `--no-cache`
+#   Skips pre-converting pages to Markdown; see dasht-docsets-cache(1).
+#
 # `-c`, `--contrib`
 #   Also considers user-contributed docsets from the Dash-User-Contributions
 #   repository.  Official docsets take priority over contributed ones.
@@ -53,7 +56,7 @@
 #
 # ## SEE ALSO
 #
-# dasht-docsets-extract(1), dasht-docsets-update(1), dasht-docsets-remove(1),
+# dasht-docsets-extract(1), dasht-docsets-cache(1), dasht-docsets-update(1), dasht-docsets-remove(1),
 # dasht-docsets(1), [Dash]
 #
 # [Dash]: https://kapeli.com/dash
@@ -66,11 +69,12 @@
 : ${DASHT_DOCSETS_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/dasht/docsets}
 : ${DASHT_CACHE_DIR:=${XDG_CACHE_HOME:-$HOME/.cache}/dasht}
 
-unset force contrib
+unset force contrib nocache
 while test $# -gt 0; do
   case $1 in
     -f|--force) force=1 ;;
     -c|--contrib) contrib=--contrib ;;
+    --no-cache) nocache=1 ;;
     --) shift; break ;;
     *) break ;;
   esac
@@ -103,6 +107,9 @@ for docset; do
       echo "$url" > "$DASHT_DOCSETS_DIR/$docset.url" ;; # remember for updates
     *) dasht-docsets-download "$DASHT_DOCSETS_DIR" "$url" || continue ;;
   esac
-  gzip -t "$tgz" && dasht-docsets-extract "$tgz" ||
-    echo "dasht: failed to install $docset" >&2
+  if gzip -t "$tgz" && dasht-docsets-extract "$tgz"
+  then test -n "$nocache" ||
+       dasht-docsets-cache "^$(echo "$docset" | sed 's/[][\\.*^$+?(){}|]/\\&/g')\$" </dev/null
+  else echo "dasht: failed to install $docset" >&2
+  fi
 done

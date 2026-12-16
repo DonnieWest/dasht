@@ -1,0 +1,123 @@
+#!/bin/sh -e
+#
+# # DASHT-DOCSETS-CACHE 1         2026-12-15                            2.5.0
+#
+# ## NAME
+#
+# dasht-docsets-cache - pre-converts installed [Dash] docset pages to Markdown
+#
+# ## SYNOPSIS
+#
+# `dasht-docsets-cache` [`-j` *JOBS*] [`-f`] [*NAME*...]
+#
+# ### Examples
+#
+# `dasht-docsets-cache`
+#   Caches pages from all installed [Dash] docsets.
+#
+# `dasht-docsets-cache` bash '^lua$'
+#   Caches pages from docsets whose names contain "bash" or equal "lua".
+#
+# ## DESCRIPTION
+#
+# Converts, using pandoc(1), the documentation pages that docset entries point
+# at *without* an anchor into GitHub-flavored Markdown.  These are the pages
+# that viewers (such as the Neovim integration) would otherwise have to convert
+# in full, which takes seconds for large pages.  Entries that do have an anchor
+# can be cut out of their HTML page quickly and need no caching.
+#
+# Converted pages are stored as `$DASHT_CACHE_DIR/pages/DOCSET/PATH.md`, where
+# PATH is the page's path inside the docset's `Documents` directory.  Pages
+# whose cached copy is newer than the docset's copy are skipped, so re-running
+# this command after a docset update only converts what changed.
+#
+# `dasht-docsets-install` and `dasht-docsets-update` run this automatically.
+# It does nothing (successfully) if pandoc(1) is not installed.
+#
+# ## OPTIONS
+#
+# `-j` *JOBS*
+#   Number of pages to convert in parallel.  Defaults to 4.
+#
+# `-f`, `--force`
+#   Converts every page, even if it is already cached.
+#
+# ## ENVIRONMENT
+#
+# `DASHT_DOCSETS_DIR`
+#   Defines the filesystem location where your [Dash] docsets are installed.
+#   If undefined, its value is assumed to be `$XDG_DATA_HOME/dasht/docsets/`
+#   or, if `XDG_DATA_HOME` is undefined, `$HOME/.local/share/dasht/docsets/`.
+#
+# `DASHT_CACHE_DIR`
+#   Defines the filesystem location where converted pages are cached.
+#   If undefined, its value is assumed to be `$XDG_CACHE_HOME/dasht/`
+#   or, if `XDG_CACHE_HOME` is also undefined, `$HOME/.cache/dasht/`.
+#
+# ## SEE ALSO
+#
+# dasht-docsets-install(1), dasht-docsets-update(1), dasht-docsets(1), [Dash]
+#
+# [Dash]: https://kapeli.com/dash
+#
+# ## AUTHOR
+#
+# Written in 2016 by Suraj N. Kurapati <https://github.com/sunaku/dasht>
+# Distributed under the terms of the ISC license (refer to README file).
+
+: ${DASHT_DOCSETS_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/dasht/docsets}
+: ${DASHT_CACHE_DIR:=${XDG_CACHE_HOME:-$HOME/.cache}/dasht}
+
+jobs=4 force=
+while test $# -gt 0; do
+  case $1 in
+    -j) jobs=$2; shift ;;
+    -f|--force) force=1 ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+  shift
+done
+
+command -v pandoc >/dev/null 2>&1 || exit 0 # optional dependency
+export DASHT_CACHE_FORCE=$force
+
+# Docsets use one of two index schemas; print pages that entries reference
+# without an anchor, with any embedded XML metadata stripped.
+pages() {
+  for query in \
+    "SELECT DISTINCT path FROM searchIndex WHERE path NOT LIKE '%#%';" \
+    "SELECT DISTINCT zpath FROM ztoken JOIN ztokenmetainformation ON ztokenmetainformation.z_pk = ztoken.zmetainformation JOIN zfilepath ON zfilepath.z_pk = ztokenmetainformation.zfile WHERE ifnull(zanchor, '') = '';"
+  do sqlite3 "$1" "$query" 2>/dev/null && break || :
+  done | sed 's/<.*>//' | sort -u
+}
+
+dasht-docsets "$@" | while read -r docset; do
+  docs="$DASHT_DOCSETS_DIR/$docset.docset/Contents/Resources/Documents"
+  index="$DASHT_DOCSETS_DIR/$docset.docset/Contents/Resources/docSet.dsidx"
+  out="$DASHT_CACHE_DIR/pages/$docset"
+  test -f "$index" || continue
+
+  # emit NUL-separated (html, md) pairs that need converting
+  pages "$index" | while IFS= read -r page; do
+    case $page in ''|*..*) continue ;; esac
+    html="$docs/$page"
+    test -f "$html" || html="$docs/$(printf '%b' "$(echo "$page" | sed 's/%\(..\)/\\x\1/g')")"
+    test -f "$html" || continue
+    md="$out/${html#"$docs"/}.md"
+    test -n "$DASHT_CACHE_FORCE" -o ! "$md" -nt "$html" || continue
+    printf '%s\0%s\0' "$html" "$md"
+  done > "${TMPDIR:-/tmp}/dasht-cache.$$"
+
+  count=$(tr -cd '\0' < "${TMPDIR:-/tmp}/dasht-cache.$$" | wc -c)
+  count=$((count / 2))
+  if test "$count" -gt 0; then
+    echo "Caching $count pages of $docset docset..." >&2
+    xargs -0 -n 2 -P "$jobs" sh -c '
+      mkdir -p "$(dirname "$2")"
+      pandoc --sandbox -f html -t gfm-raw_html --wrap=none -o "$2.part" "$1" 2>/dev/null &&
+        mv -f "$2.part" "$2" || rm -f "$2.part"
+    ' sh < "${TMPDIR:-/tmp}/dasht-cache.$$"
+  fi
+  rm -f "${TMPDIR:-/tmp}/dasht-cache.$$"
+done
