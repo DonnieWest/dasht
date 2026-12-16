@@ -50,7 +50,10 @@
 
 : ${DASHT_DOCSETS_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/dasht/docsets}
 
+# A missing or empty docsets directory is a normal first-run state.
+test -d "$DASHT_DOCSETS_DIR" || exit 0
+
 ls "$DASHT_DOCSETS_DIR" |
 sed -n 's/\.docset$//p' |
 sort -u |
-dasht-docsets-match "$@"
+dasht-docsets-match "$@" || :
